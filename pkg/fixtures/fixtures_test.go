@@ -997,6 +997,28 @@ func TestFixtureOverride(t *testing.T) {
 	})
 }
 
+func TestFixtureOverrideConflict(t *testing.T) {
+	for _, overrides := range [][]string{
+		{"price:product=prod_1", "price:product.name=x"},
+		{"price:product.name=x", "price:product=prod_1"},
+	} {
+		fxt := priceFixture()
+		err := fxt.Override(overrides)
+		var conflict conflictingRewriteError
+		require.True(t, errors.As(err, &conflict), "overrides %v", overrides)
+		assert.Equal(t, "price", conflict.name)
+		assert.Equal(t, "product", conflict.path)
+		assert.Equal(t, map[string]interface{}{"amount": 100}, fxt.FixtureData.Requests[0].Params)
+	}
+
+	t.Run("sibling fields do not conflict", func(t *testing.T) {
+		fxt := priceFixture()
+		err := fxt.Override([]string{"price:product.name=x", "price:product.id=y"})
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]interface{}{"name": "x", "id": "y"}, fxt.FixtureData.Requests[0].Params["product"])
+	})
+}
+
 func TestFixtureRemove(t *testing.T) {
 	t.Run("missing fixture name", func(t *testing.T) {
 		fxt := priceFixture()

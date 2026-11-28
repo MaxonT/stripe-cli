@@ -637,6 +637,37 @@ func (e missingRewriteValueError) Error() string {
 	return fmt.Sprintf("rewrite rule %s missing value", e.value)
 }
 
+type conflictingRewriteError struct {
+	name string
+	path string
+}
+
+func (e conflictingRewriteError) Error() string {
+	return fmt.Sprintf("rewrite rules for fixture %s conflict at %s: one sets it to a value and another sets a field inside it", e.name, e.path)
+}
+
+// rewriteConflict returns the dotted path at which one map holds a plain value
+// and the other holds a nested map, or "" when the two can be merged.
+func rewriteConflict(a, b map[string]interface{}) string {
+	for key, av := range a {
+		bv, ok := b[key]
+		if !ok {
+			continue
+		}
+		am, aIsMap := av.(map[string]interface{})
+		bm, bIsMap := bv.(map[string]interface{})
+		switch {
+		case aIsMap && bIsMap:
+			if sub := rewriteConflict(am, bm); sub != "" {
+				return key + "." + sub
+			}
+		case aIsMap != bIsMap:
+			return key
+		}
+	}
+	return ""
+}
+
 // buildRewrites takes a slice of json queries and values then builds
 // them into a map to later be merged. We work through the entire
 // list at the same time because the user might pass in multiple
@@ -683,6 +714,9 @@ func buildRewrites(changes []string, toRemove bool) (map[string]interface{}, err
 		}
 		_, ok := builtChanges[name]
 		if ok {
+			if conflictPath := rewriteConflict(keyMap, builtChanges[name].(map[string]interface{})); conflictPath != "" {
+				return nil, conflictingRewriteError{name: name, path: conflictPath}
+			}
 			if err := mergo.Merge(&keyMap, builtChanges[name]); err != nil {
 				fmt.Println(err)
 			}
